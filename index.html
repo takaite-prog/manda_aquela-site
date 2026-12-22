@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manda Aquela — Pedidos na Mesa</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --accent-dark: #b45309;
+      --ok: #10b981;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding-bottom: 110px; }
+    header {
+      position: sticky; top: 0; z-index: 10;
+      background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border); padding: 14px 16px;
+    }
+    .brand { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .brand h1 { margin: 0; font-size: 1.15rem; color: var(--accent); }
+    .badge {
+      background: var(--card); border: 1px solid var(--border);
+      padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; color: var(--text);
+    }
+    .sub { margin-top: 4px; font-size: 0.85rem; color: var(--muted); }
+    .container { max-width: 680px; margin: 0 auto; padding: 16px; }
+    .abas { display: flex; gap: 8px; overflow-x: auto; margin-top: 10px; padding-bottom: 2px; scrollbar-width: none; }
+    .abas[hidden] { display: none; }
+    .abas::-webkit-scrollbar { display: none; }
+    .aba {
+      flex: none; background: var(--card); color: var(--muted); border: 1px solid var(--border);
+      border-radius: 999px; padding: 6px 14px; font-size: 0.85rem; cursor: pointer;
+    }
+    .aba.ativa { background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 700; }
+    #cardapio { padding-top: 6px; }
+    .item {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px; margin-bottom: 10px;
+    }
+    .item-nome { font-weight: 600; font-size: 0.98rem; }
+    .item-preco { color: var(--muted); font-size: 0.9rem; margin-top: 2px; }
+    .qty-box { display: flex; align-items: center; gap: 8px; }
+    button {
+      cursor: pointer; border: none; border-radius: 8px; font-weight: 600;
+      transition: transform 0.05s ease, opacity 0.15s ease;
+    }
+    button:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-qty {
+      width: 34px; height: 34px; background: var(--border); color: var(--text); font-size: 1.1rem;
+    }
+    .btn-add {
+      background: var(--accent); color: #0f172a; padding: 8px 14px; font-size: 0.9rem;
+    }
+    .qty-val { min-width: 20px; text-align: center; font-weight: 700; }
+    .checkout-bar {
+      position: fixed; bottom: 0; left: 0; right: 0;
+      background: var(--card); border-top: 1px solid var(--border);
+      padding: 12px 16px; z-index: 20;
+    }
+    .checkout-inner {
+      max-width: 680px; margin: 0 auto;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    .btn-primary {
+      background: var(--accent); color: #0f172a; padding: 12px 18px; font-size: 0.95rem;
+    }
+    .btn-secondary {
+      background: var(--border); color: var(--text); padding: 8px 12px; font-size: 0.85rem;
+    }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 30;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      width: 100%; max-width: 460px; padding: 18px; max-height: 90vh; overflow-y: auto;
+    }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 12px 0 6px; }
+    input, textarea {
+      width: 100%; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 0.95rem;
+    }
+    .resumo-linha { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--border); font-size: 0.9rem; }
+    .status-box {
+      margin-top: 16px; padding: 12px; border-radius: 10px;
+      background: rgba(16, 185, 129, 0.12); border: 1px solid var(--ok); color: #a7f3d0; display: none;
+    }
+    .erro-box {
+      margin-top: 12px; padding: 12px; border-radius: 10px;
+      background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; color: #fecaca; display: none;
+    }
+    .faixas { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 14px; padding-bottom: 2px; scrollbar-width: none; }
+    .faixas::-webkit-scrollbar { display: none; }
+    .faixas[hidden] { display: none; }
+    .faixa {
+      flex: none; display: flex; align-items: center; gap: 10px; cursor: pointer;
+      padding: 9px 14px; border-radius: 10px; border: 1px solid; font-size: 0.88rem; font-weight: 600;
+      background: var(--card); color: var(--text); font-family: inherit; text-align: left;
+    }
+    .faixa.novo { border-color: #eab308; background: rgba(234, 179, 8, 0.15); }
+    .faixa.preparo { border-color: #3b82f6; background: rgba(59, 130, 246, 0.18); }
+    .faixa.cancelado { border-color: #ef4444; background: rgba(239, 68, 68, 0.18); cursor: default; }
+    .faixa .btn-visto {
+      background: #ef4444; color: #fff; border: 0; border-radius: 6px; padding: 4px 10px;
+      font-size: 0.8rem; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Manda Aquela</h1>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <span id="badge-mesa" class="badge">Carregando...</span>
+        <button id="btn-ver-mesa" class="btn-secondary">Pedidos da mesa</button>
+      </div>
+    </div>
+    <div id="sub-estab" class="sub">Conectando ao cardápio...</div>
+    <nav id="abas" class="abas" aria-label="Categorias do cardápio" hidden></nav>
+  </header>
+
+  <main class="container">
+    <div id="erro-box" class="erro-box"></div>
+    <div id="confirmacao-box" class="status-box"></div>
+    <div id="aviso-mesa" class="erro-box"></div>
+    <div id="faixas" class="faixas" aria-label="Pedidos em andamento" hidden></div>
+    <div id="cardapio"></div>
+  </main>
+
+  <div class="checkout-bar">
+    <div class="checkout-inner">
+      <div>
+        <div id="resumo-qtd" style="font-size:0.85rem; color:var(--muted);">0 itens</div>
+        <div id="resumo-total" style="font-size:1.1rem; font-weight:700;">R$ 0,00</div>
+      </div>
+      <button id="btn-abrir-envio" class="btn-primary" disabled>Revisar e Enviar</button>
+    </div>
+  </div>
+
+  <!-- Modal de envio -->
+  <div id="modal-envio" class="modal-backdrop">
+    <div class="modal">
+      <h2 style="margin:0 0 8px; font-size:1.15rem;">Confirmar Pedido</h2>
+      <div id="itens-carrinho"></div>
+
+      <label for="cliente-nome">Seu primeiro nome (para identificar na comanda)*</label>
+      <input id="cliente-nome" type="text" placeholder="Ex.: Pedro" maxlength="40" required />
+
+      <label for="pedido-obs">Observação (opcional)</label>
+      <textarea id="pedido-obs" rows="2" placeholder="Ex.: sem gelo, bem passado, camisa azul..."></textarea>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:16px; gap:10px;">
+        <button id="btn-fechar-modal" class="btn-secondary">Voltar</button>
+        <button id="btn-enviar-pedido" class="btn-primary">Enviar para o Balcão</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal resumo da mesa -->
+  <div id="modal-mesa" class="modal-backdrop">
+    <div class="modal">
+      <h2 style="margin:0 0 8px; font-size:1.15rem;">Pedidos da mesa</h2>
+      <p class="sub" style="margin-top:0;">Pedidos da conta aberta nesta mesa:</p>
+      <div id="lista-mesa-pedidos" class="sub">Carregando...</div>
+      <div style="margin-top:16px; text-align:right;">
+        <button id="btn-fechar-mesa" class="btn-secondary">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./config.js"></script>
+  <script src="./comum.js"></script>
+  <script type="module">
+    import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+    const cfg = window.MANDA_CONFIG;
+    const supabase = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+
+    const params = new URLSearchParams(window.location.search);
+    const mesaToken = params.get("mesa") || ""; // chave secreta que vem no QR Code
+
+    // Identifica este celular; o banco vincula à mesa no primeiro pedido
+    let chaveCelular = localStorage.getItem("manda_chave");
+    if (!chaveCelular) {
+      chaveCelular = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+      localStorage.setItem("manda_chave", chaveCelular);
+    }
+
+    let estabelecimento = null;
+    let mesa = null;
+    let produtos = [];
+    let ranking = []; // ids dos produtos mais pedidos, na ordem do ranking
+    let abaAtiva = null; // "mais" ou o nome da categoria
+    const MIN_RANKING = 5; // com menos produtos no ranking a aba não aparece (bar novo, sem histórico)
+    let timerAtualizacao = null;
+    let fechadaDesde = null; // quando a página percebeu a mesa fechada
+    const carrinho = new Map(); // produto_id -> { produto, quantidade }
+
+    const elCardapio = document.getElementById("cardapio");
+    const elAbas = document.getElementById("abas");
+    const elErro = document.getElementById("erro-box");
+    const elConfirm = document.getElementById("confirmacao-box");
+    const elBadgeMesa = document.getElementById("badge-mesa");
+    const elSubEstab = document.getElementById("sub-estab");
+    const elResumoQtd = document.getElementById("resumo-qtd");
+    const elResumoTotal = document.getElementById("resumo-total");
+    const elBtnAbrirEnvio = document.getElementById("btn-abrir-envio");
+    const elModalEnvio = document.getElementById("modal-envio");
+    const elModalMesa = document.getElementById("modal-mesa");
+    const elListaMesaPedidos = document.getElementById("lista-mesa-pedidos");
+    const elFaixas = document.getElementById("faixas");
+    const elBtnVerMesa = document.getElementById("btn-ver-mesa");
+    const ROTULO_STATUS = { novo: "Aguardando", preparo: "Em preparo", entregue: "Entregue", cancelado: "Cancelado" };
+    // Pedidos cancelados que o cliente já dispensou (some só a faixa; o pedido segue na lista da mesa)
+    const canceladosVistos = new Set(JSON.parse(sessionStorage.getItem("manda_cancelados_vistos") || "[]"));
+
+    const fmtBRL = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+    function mostrarErro(msg) {
+      elErro.textContent = msg;
+      elErro.style.display = "block";
+    }
+
+    function alterarQtd(produtoId, delta) {
+      const prod = produtos.find((p) => p.id === produtoId);
+      if (!prod) return;
+      const atual = carrinho.get(produtoId)?.quantidade || 0;
+      const nova = atual + delta;
+      if (nova <= 0) carrinho.delete(produtoId);
+      else carrinho.set(produtoId, { produto: prod, quantidade: nova });
+      renderCardapio();
+      renderBarra();
+    }
+
+    let totalCarrinho = 0;
+    function renderBarra() {
+      let qtdTotal = 0;
+      let valorTotal = 0;
+      for (const { produto, quantidade } of carrinho.values()) {
+        qtdTotal += quantidade;
+        valorTotal += Number(produto.preco) * quantidade;
+      }
+      elResumoQtd.textContent = `${qtdTotal} ${qtdTotal === 1 ? "item" : "itens"}`;
+      totalCarrinho = valorTotal;
+      // Se o estabelecimento esconde o total, o carrinho também não mostra valores
+      elResumoTotal.textContent = mesa?.mostrarTotal === false ? "" : fmtBRL(valorTotal);
+      elBtnAbrirEnvio.disabled = qtdTotal === 0 || !mesa?.aberta || !mesa?.autorizado;
+    }
+
+    function renderCardapio() {
+      if (!produtos.length) {
+        elCardapio.innerHTML = "<p class='sub'>Nenhum produto disponível no momento.</p>";
+        return;
+      }
+
+      const porCategoria = new Map();
+      for (const p of produtos) {
+        const catNome = p.categorias?.nome || "Cardápio";
+        if (!porCategoria.has(catNome)) porCategoria.set(catNome, []);
+        porCategoria.get(catNome).push(p);
+      }
+
+      // Abas: "Mais pedidos" (quando há histórico) e uma por categoria
+      const maisPedidos = ranking.map((id) => produtos.find((p) => p.id === id)).filter(Boolean);
+      const temRanking = maisPedidos.length >= MIN_RANKING;
+      const abas = [...(temRanking ? [{ chave: "mais", rotulo: "Mais pedidos" }] : []),
+        ...[...porCategoria.keys()].map((nome) => ({ chave: "cat:" + nome, rotulo: nome }))];
+      if (!abas.some((a) => a.chave === abaAtiva)) abaAtiva = abas[0].chave;
+      elAbas.hidden = abas.length < 2;
+      elAbas.innerHTML = abas
+        .map((a) => `<button type="button" class="aba${a.chave === abaAtiva ? " ativa" : ""}" data-aba="${esc(a.chave)}">${esc(a.rotulo)}</button>`)
+        .join("");
+      elAbas.querySelectorAll("button[data-aba]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          abaAtiva = btn.dataset.aba;
+          renderCardapio();
+          window.scrollTo({ top: 0 });
+        });
+      });
+
+      const lista = abaAtiva === "mais" ? maisPedidos : porCategoria.get(abaAtiva.slice(4)) || [];
+      let html = "";
+      for (const p of lista) {
+        const qtd = carrinho.get(p.id)?.quantidade || 0;
+        html += `
+          <div class="item">
+            <div>
+              <div class="item-nome">${esc(p.nome)}</div>
+              <div class="item-preco">${fmtBRL(p.preco)}</div>
+            </div>
+            <div class="qty-box">
+              ${
+                qtd > 0
+                  ? `<button class="btn-qty" data-id="${esc(p.id)}" data-delta="-1">−</button>
+                     <span class="qty-val">${qtd}</span>
+                     <button class="btn-qty" data-id="${esc(p.id)}" data-delta="1">+</button>`
+                  : `<button class="btn-add" data-id="${esc(p.id)}" data-delta="1">+ Pedir</button>`
+              }
+            </div>
+          </div>
+        `;
+      }
+      elCardapio.innerHTML = html;
+
+      elCardapio.querySelectorAll("button[data-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          alterarQtd(btn.dataset.id, Number(btn.dataset.delta));
+        });
+      });
+    }
+
+    // Faixas no topo: pedidos em andamento (e cancelados ainda não dispensados), só número, nome e status
+    function renderFaixas(pedidos) {
+      const emAndamento = pedidos.filter((p) => p.status === "novo" || p.status === "preparo");
+      const cancelados = pedidos.filter((p) => p.status === "cancelado" && !canceladosVistos.has(p.id));
+      const faixas = [...emAndamento, ...cancelados].sort((a, b) => a.numero - b.numero);
+      elBtnVerMesa.textContent = emAndamento.length ? `Pedidos da mesa (${emAndamento.length})` : "Pedidos da mesa";
+      elFaixas.hidden = !faixas.length;
+      elFaixas.innerHTML = faixas
+        .map((p) => `
+          <div class="faixa ${esc(p.status)}" role="button" tabindex="0" data-pedido="${esc(p.id)}">
+            <span>#${esc(p.numero)} ${esc(p.cliente_nome)} • ${esc(ROTULO_STATUS[p.status])}</span>
+            ${p.status === "cancelado" ? `<button type="button" class="btn-visto" data-visto="${esc(p.id)}">Entendi</button>` : ""}
+          </div>`)
+        .join("");
+      elFaixas.querySelectorAll(".faixa").forEach((el) => {
+        const abrir = () => abrirPedidosDaMesa(el.dataset.pedido);
+        el.addEventListener("click", abrir);
+        el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrir(); } });
+      });
+      elFaixas.querySelectorAll("button[data-visto]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          canceladosVistos.add(btn.dataset.visto);
+          sessionStorage.setItem("manda_cancelados_vistos", JSON.stringify([...canceladosVistos]));
+          btn.closest(".faixa").remove();
+          elFaixas.hidden = !elFaixas.children.length;
+        });
+      });
+    }
+
+    async function abrirPedidosDaMesa(pedidoId) {
+      elModalMesa.classList.add("open");
+      await carregarPedidosDaMesa();
+      const alvo = pedidoId && [...elListaMesaPedidos.querySelectorAll("[data-pedido]")].find((el) => el.dataset.pedido === pedidoId);
+      if (alvo) alvo.scrollIntoView({ block: "center" });
+    }
+
+    async function carregarPedidosDaMesa() {
+      if (!estabelecimento || !mesa) return;
+      if (!mesa.contaId) {
+        elListaMesaPedidos.innerHTML = "<span class='sub'>Nenhum pedido aberto no momento.</span>";
+        renderFaixas([]);
+        return;
+      }
+      // O banco só devolve os pedidos se este celular estiver vinculado à conta aberta
+      const { data: lista, error } = await supabase.rpc("pedidos_da_conta", { p_token: mesaToken, p_chave: chaveCelular });
+      const data = lista || [];
+
+      if (error) {
+        elListaMesaPedidos.textContent = "Não foi possível carregar os pedidos da mesa.";
+        return;
+      }
+
+      renderFaixas(data);
+      if (!data.length) {
+        elListaMesaPedidos.innerHTML = "<span class='sub'>Nenhum pedido aberto no momento.</span>";
+        return;
+      }
+
+      let totalMesa = 0;
+      const blocos = data.map((ped) => {
+        if (ped.status !== "cancelado") totalMesa += Number(ped.total);
+        const itensTxt = (ped.pedido_itens || [])
+          .map((i) => `${esc(i.quantidade)}x ${esc(i.nome_snapshot)}`)
+          .join(", ");
+        return `
+          <div class="resumo-linha" data-pedido="${esc(ped.id)}">
+            <div>
+              <strong>#${esc(ped.numero)}</strong> • ${esc(ped.cliente_nome)} <span class="badge">${esc(ROTULO_STATUS[ped.status] || ped.status)}</span>
+              <div class="sub">${itensTxt}</div>
+            </div>
+            ${mesa.mostrarTotal ? `<strong>${fmtBRL(ped.total)}</strong>` : ""}
+          </div>
+        `;
+      });
+
+      // Se o estabelecimento esconde o total, o banco já não envia os valores
+      elListaMesaPedidos.innerHTML =
+        blocos.join("") +
+        (mesa.mostrarTotal
+          ? `<div class="resumo-linha" style="border-bottom:none; margin-top:8px;">
+          <strong>Total aberto na mesa</strong>
+          <strong>${fmtBRL(totalMesa)}</strong>
+        </div>`
+          : "");
+    }
+
+    async function buscarMesa() {
+      const { data, error } = await supabase.rpc("mesa_por_token", { p_token: mesaToken, p_chave: chaveCelular });
+      return error ? null : data?.[0] || null;
+    }
+
+    // Celular ainda não vinculado: pede um código ao banco, que o garçom digita no balcão
+    async function buscarCodigo() {
+      mesa.codigo = null;
+      if (!mesa.aberta || mesa.autorizado) return;
+      const { data, error } = await supabase.rpc("pedir_entrada", { p_token: mesaToken, p_chave: chaveCelular });
+      mesa.codigo = error ? null : data;
+      mesa.erroCodigo = !!error;
+    }
+
+    function aplicarEstadoMesa() {
+      const aviso = document.getElementById("aviso-mesa");
+      aviso.replaceChildren();
+      if (!mesa.aberta) {
+        aviso.textContent = "Mesa fechada. Peça ao balcão para abrir a mesa e então envie seu pedido.";
+      } else if (!mesa.autorizado) {
+        aviso.append("Para pedir, o garçom precisa vincular este celular à mesa. Diga a ele o código: ");
+        const forte = document.createElement("strong");
+        forte.id = "codigo-vinculo";
+        forte.textContent = mesa.codigo || (mesa.erroCodigo ? "indisponível, chame o balcão" : "...");
+        aviso.append(forte);
+      }
+      aviso.style.display = mesa.aberta && mesa.autorizado ? "none" : "block";
+      renderBarra();
+    }
+
+    // Conta fechada para quem estava na mesa: vai para a página genérica de encerramento (sem consultas ao banco)
+    function encerrarSessao() {
+      pararAtualizacao();
+      location.replace(`./encerrada.html?mesa=${encodeURIComponent(mesaToken)}`);
+    }
+
+    // Atualização periódica: pausa com a aba escondida; mesa fechada consulta menos e desiste depois de 10 min
+    function pararAtualizacao() { clearTimeout(timerAtualizacao); timerAtualizacao = null; }
+    function agendarAtualizacao() {
+      pararAtualizacao();
+      timerAtualizacao = setTimeout(async () => {
+        if (!document.hidden) await atualizarTudo();
+        if (mesa.aberta) fechadaDesde = null;
+        else {
+          fechadaDesde ??= Date.now();
+          if (Date.now() - fechadaDesde > 10 * 60000) return; // retoma quando a pessoa voltar à aba
+        }
+        agendarAtualizacao();
+      }, mesa.aberta ? 8000 : 30000);
+    }
+    async function atualizarTudo() { await atualizarMesa(); await carregarPedidosDaMesa(); }
+
+    async function atualizarMesa() {
+      const atual = await buscarMesa();
+      if (!atual) return;
+      if (mesa.estavaVinculado && !atual.aberta) { encerrarSessao(); return; }
+      mesa.aberta = atual.aberta;
+      mesa.autorizado = atual.autorizado;
+      mesa.mostrarTotal = atual.mostrar_total !== false;
+      if (atual.autorizado) mesa.estavaVinculado = true;
+      await buscarCodigo();
+      aplicarEstadoMesa();
+      renderBarra();
+      if (mesa.contaId !== atual.conta_id) {
+        mesa.contaId = atual.conta_id;
+        elConfirm.style.display = "none"; // a confirmação era da conta anterior
+        await carregarPedidosDaMesa();
+      }
+    }
+
+    async function init() {
+      const info = mesaToken ? await buscarMesa() : null;
+      if (!info) {
+        mostrarErro("Link de mesa inválido. Leia o QR Code da sua mesa.");
+        elBadgeMesa.textContent = "—";
+        elSubEstab.textContent = "";
+        elListaMesaPedidos.textContent = "";
+        return;
+      }
+      estabelecimento = { id: info.estabelecimento_id, nome: info.estabelecimento_nome };
+      mesa = { id: info.mesa_id, rotulo: info.rotulo, aberta: info.aberta, autorizado: info.autorizado, contaId: info.conta_id, mostrarTotal: info.mostrar_total !== false };
+      elSubEstab.textContent = `${estabelecimento.nome} • Sem cadastro, direto pro balcão`;
+      elBadgeMesa.textContent = mesa.rotulo;
+
+      const { data: prods, error: errProds } = await supabase
+        .from("produtos")
+        .select("id, nome, preco, disponivel, categorias(nome, ordem)")
+        .eq("estabelecimento_id", estabelecimento.id)
+        .eq("disponivel", true)
+        .order("nome", { ascending: true });
+
+      if (errProds) {
+        mostrarErro("Erro ao carregar cardápio.");
+        return;
+      }
+
+      produtos = (prods || []).sort((a, b) => (a.categorias?.ordem ?? 99) - (b.categorias?.ordem ?? 99));
+      // Ranking é um extra: se a consulta falhar, o cardápio segue só com as categorias
+      const { data: rank } = await supabase.rpc("mais_pedidos", { p_estab: estabelecimento.id });
+      ranking = Array.isArray(rank) ? rank.map((r) => r.produto_id) : [];
+      renderCardapio();
+      await buscarCodigo();
+      aplicarEstadoMesa();
+      await carregarPedidosDaMesa();
+
+      // Percebe quando o balcão muda status, abre ou fecha a mesa (sem realtime: a leitura de pedidos é privada)
+      if (mesa.autorizado) mesa.estavaVinculado = true;
+      agendarAtualizacao();
+      document.addEventListener("visibilitychange", async () => {
+        if (document.hidden) return;
+        fechadaDesde = null;
+        await atualizarTudo();
+        agendarAtualizacao();
+      });
+    }
+
+    elBtnAbrirEnvio.addEventListener("click", () => {
+      let html = "";
+      const mostrar = mesa?.mostrarTotal !== false;
+      for (const { produto, quantidade } of carrinho.values()) {
+        html += `<div class="resumo-linha"><span>${quantidade}x ${esc(produto.nome)}</span>${mostrar ? `<span>${fmtBRL(produto.preco * quantidade)}</span>` : ""}</div>`;
+      }
+      if (mostrar) html += `<div class="resumo-linha" style="border-bottom:none; font-weight:700;"><span>Total do pedido</span><span>${fmtBRL(totalCarrinho)}</span></div>`;
+      document.getElementById("itens-carrinho").innerHTML = html;
+      elModalEnvio.classList.add("open");
+      document.getElementById("cliente-nome").focus();
+    });
+
+    document.getElementById("btn-fechar-modal").addEventListener("click", () => {
+      elModalEnvio.classList.remove("open");
+    });
+
+    elBtnVerMesa.addEventListener("click", () => abrirPedidosDaMesa());
+
+    document.getElementById("btn-fechar-mesa").addEventListener("click", () => {
+      elModalMesa.classList.remove("open");
+    });
+
+    document.getElementById("btn-enviar-pedido").addEventListener("click", async () => {
+      const btnEnviar = document.getElementById("btn-enviar-pedido");
+      const nomeInput = document.getElementById("cliente-nome");
+      const obsInput = document.getElementById("pedido-obs");
+      const clienteNome = nomeInput.value.trim();
+
+      if (!clienteNome) {
+        alert("Digite seu primeiro nome para o balcão saber de quem é o pedido.");
+        nomeInput.focus();
+        return;
+      }
+
+      btnEnviar.disabled = true;
+      btnEnviar.textContent = "Enviando...";
+      elErro.style.display = "none";
+
+      const { data: numero, error } = await supabase.rpc("criar_pedido", {
+        p_token: mesaToken,
+        p_chave: chaveCelular,
+        p_nome: clienteNome,
+        p_obs: obsInput.value.trim(),
+        p_itens: Array.from(carrinho.values(), ({ produto, quantidade }) => ({ produto_id: produto.id, quantidade }))
+      });
+
+      btnEnviar.disabled = false;
+      btnEnviar.textContent = "Enviar para o Balcão";
+      elModalEnvio.classList.remove("open");
+
+      if (error) {
+        const mensagens = {
+          MESA_FECHADA: "A mesa está fechada. Peça ao balcão para abrir.",
+          CELULAR_NAO_AUTORIZADO: "Este celular ainda não foi vinculado à mesa. Mostre o código ao garçom.",
+          MESA_INVALIDA: "Link de mesa inválido. Leia o QR Code da sua mesa.",
+          PRODUTO_INDISPONIVEL: "Um dos itens acabou. Atualize a página e revise o pedido."
+        };
+        mostrarErro(mensagens[error.message] || "Falha ao enviar o pedido. Tente de novo ou chame o balcão.");
+        await atualizarMesa();
+        return;
+      }
+
+      carrinho.clear();
+      obsInput.value = "";
+      await atualizarMesa();
+      renderCardapio();
+      renderBarra();
+      await carregarPedidosDaMesa();
+
+      elConfirm.innerHTML = `<strong>Pedido #${esc(numero)} enviado!</strong> Sem aceno — já está no balcão para <strong>${esc(mesa.rotulo)}</strong> (${esc(clienteNome)}).`;
+      elConfirm.style.display = "block";
+    });
+
+    init();
+  </script>
+</body>
+</html>

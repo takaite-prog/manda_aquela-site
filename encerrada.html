@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manda Aquela — Conta encerrada</title>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #f59e0b; --border: #334155; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+           background: var(--bg); color: var(--text); padding: 16px; }
+    main { max-width: 420px; text-align: center; background: var(--card); border: 1px solid var(--border);
+           border-radius: 16px; padding: 32px 24px; }
+    h1 { margin: 0 0 4px; font-size: 1.1rem; color: var(--accent); }
+    h2 { margin: 16px 0 8px; font-size: 1.4rem; }
+    p { color: var(--muted); line-height: 1.5; margin: 8px 0; }
+    a { display: inline-block; margin-top: 16px; color: var(--accent); }
+  </style>
+</head>
+<body>
+  <!-- Página genérica, sem consulta ao banco. Futuro: despedida do estabelecimento ou conteúdo da plataforma. -->
+  <main>
+    <h1>Manda Aquela</h1>
+    <h2>Conta encerrada. Obrigado!</h2>
+    <p>O balcão fechou a conta da sua mesa. Para pedir de novo, peça ao balcão para abrir a mesa e leia o QR Code outra vez.</p>
+    <a id="voltar" href="#" hidden>Voltar à mesa</a>
+  </main>
+  <script>
+    // Se a conta foi fechada por engano e reaberta, o link devolve o cliente à mesa
+    const mesa = new URLSearchParams(location.search).get("mesa");
+    if (mesa) {
+      const a = document.getElementById("voltar");
+      a.href = "./index.html?mesa=" + encodeURIComponent(mesa);
+      a.hidden = false;
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manda Aquela — Painel do Balcão</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --novo: #ef4444;
+      --preparo: #f59e0b;
+      --entregue: #10b981;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 1.25rem; color: var(--accent); }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    input, select {
+      padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 0.9rem;
+    }
+    button {
+      cursor: pointer; border: none; border-radius: 8px; font-weight: 600;
+      padding: 8px 12px; font-size: 0.85rem;
+    }
+    .btn-som { background: #2563eb; color: #fff; }
+    .btn-som.ativo { background: #16a34a; }
+    .btn-avancar { background: var(--accent); color: #0f172a; }
+    .btn-fechar { background: var(--border); color: var(--text); }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 14px; margin-top: 18px;
+    }
+    .pedido-card {
+      background: var(--card); border: 1px solid var(--border); border-left: 5px solid var(--novo);
+      border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .pedido-card.preparo { border-left-color: var(--preparo); }
+    .pedido-card.entregue { border-left-color: var(--entregue); }
+    .topo { display: flex; justify-content: space-between; align-items: baseline; }
+    .num { font-size: 1.15rem; font-weight: 800; }
+    .espera { font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+    .espera.atencao { color: #f59e0b; }
+    .espera.urgente { color: var(--novo); }
+    .mesa-tag { background: var(--bg); padding: 4px 8px; border-radius: 6px; font-size: 0.85rem; font-weight: 700; color: var(--accent); }
+    .itens { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); padding-top: 8px; }
+    .itens li { display: flex; justify-content: space-between; padding: 3px 0; font-size: 0.92rem; }
+    .obs { background: rgba(245, 158, 11, 0.12); border: 1px dashed var(--accent); padding: 8px; border-radius: 8px; font-size: 0.85rem; color: #fde68a; }
+    .acoes { display: flex; gap: 8px; margin-top: auto; }
+    .login { max-width: 340px; margin: 48px auto; display: flex; flex-direction: column; gap: 10px; }
+    [hidden] { display: none !important; }
+    .pedido-card.cancelado { opacity: 0.6; border-left-color: var(--border); }
+    .fechamento-box {
+      margin-top: 28px; background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px;
+    }
+    .btn-abrir { background: var(--entregue); color: #0f172a; }
+    .mesa-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); gap: 8px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <form id="tela-login" class="login" hidden>
+    <h1>Manda Aquela • Balcão</h1>
+    <input id="login-email" type="email" placeholder="E-mail" autocomplete="username" required />
+    <input id="login-senha" type="password" placeholder="Senha" autocomplete="current-password" required />
+    <button class="btn-avancar">Entrar</button>
+    <div id="login-erro" style="color:#fca5a5; font-size:0.85rem;"></div>
+  </form>
+
+  <div id="painel" hidden>
+    <header>
+      <div>
+        <h1 id="titulo-balcao">Manda Aquela • Balcão</h1>
+        <div id="status-rt" style="font-size:0.82rem; color:var(--muted);">Conectando em tempo real...</div>
+      </div>
+      <div class="controls">
+        <select id="filtro-status">
+          <option value="fila">Na fila (Novo / Preparo)</option>
+          <option value="novo">Apenas Novos</option>
+          <option value="preparo">Em Preparo</option>
+          <option value="entregue">Entregues</option>
+          <option value="cancelado">Cancelados</option>
+        </select>
+        <select id="filtro-mesa" aria-label="Filtrar por mesa">
+          <option value="">Todas as mesas</option>
+        </select>
+        <select id="papel" aria-label="Largura do papel" title="Largura do papel da impressora">
+          <option value="48">Papel 80 mm</option>
+          <option value="32">Papel 58 mm</option>
+        </select>
+        <label style="font-size:0.85rem; color:var(--muted);"><input type="checkbox" id="auto-imprimir" /> Imprimir ao iniciar preparo</label>
+        <label style="font-size:0.85rem; color:var(--muted);" title="Desligado: o cliente não vê o total de cada pedido nem o total da mesa"><input type="checkbox" id="mostrar-total" checked /> Mostrar total ao cliente</label>
+        <button id="btn-som" class="btn-som">Ativar Alerta Sonoro</button>
+        <button id="btn-sair" class="btn-fechar">Sair</button>
+      </div>
+    </header>
+
+    <section id="lista-pedidos" class="grid"></section>
+
+    <section class="fechamento-box">
+      <h2 style="margin:0 0 10px; font-size:1.05rem;">Mesas</h2>
+      <div id="resumo-mesas" style="font-size:0.9rem; color:var(--muted);">Carregando mesas...</div>
+    </section>
+
+    <section class="fechamento-box">
+      <h2 style="margin:0 0 10px; font-size:1.05rem;">Contas fechadas (últimas 20)</h2>
+      <div id="contas-fechadas" style="font-size:0.9rem; color:var(--muted);"></div>
+    </section>
+  </div>
+
+  <script src="./config.js"></script>
+  <script src="./comum.js"></script>
+  <script src="./impressao.js"></script>
+  <script type="module">
+    import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+    const cfg = window.MANDA_CONFIG;
+    const supabase = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+
+    let estabelecimento = null;
+    let mesas = [];
+    let abertas = [];  // contas abertas
+    let fechadas = []; // contas fechadas recentes
+    let pedidos = [];  // pedidos das contas abertas
+    let audioCtx = null;
+    let somAtivado = false;
+    let canalAtual = null;
+
+    const elLista = document.getElementById("lista-pedidos");
+    const elResumoMesas = document.getElementById("resumo-mesas");
+    const elFechadas = document.getElementById("contas-fechadas");
+    const elStatusRt = document.getElementById("status-rt");
+    const elTitulo = document.getElementById("titulo-balcao");
+    const elFiltro = document.getElementById("filtro-status");
+    const elFiltroMesa = document.getElementById("filtro-mesa");
+    const elBtnSom = document.getElementById("btn-som");
+    const elLogin = document.getElementById("tela-login");
+    const elPainel = document.getElementById("painel");
+    const elLoginErro = document.getElementById("login-erro");
+
+    const fmtBRL = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+    // Alerta sonoro simples via Web Audio API (sem depender de MP3)
+    function tocarBeep() {
+      if (!somAtivado || !audioCtx) return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.25);
+    }
+
+    elBtnSom.addEventListener("click", () => {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      somAtivado = true;
+      elBtnSom.textContent = "Alerta Sonoro Ativo";
+      elBtnSom.classList.add("ativo");
+      tocarBeep();
+      manterTelaLigada();
+    });
+
+    // Repete o beep a cada 5 s enquanto houver pedido Novo na fila
+    const INTERVALO_BEEP_MS = 5000;
+    setInterval(() => {
+      if (pedidos.some((p) => p.status === "novo")) tocarBeep();
+    }, INTERVALO_BEEP_MS);
+
+    // Wake Lock: impede a tela do balcão de apagar (se o navegador suportar)
+    let wakeLock = null;
+    async function manterTelaLigada() {
+      if (!("wakeLock" in navigator) || wakeLock) return;
+      try {
+        wakeLock = await navigator.wakeLock.request("screen");
+        wakeLock.addEventListener("release", () => { wakeLock = null; });
+      } catch (e) { /* sem permissão: segue sem */ }
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && somAtivado) manterTelaLigada();
+    });
+
+    // Impressão: preferências ficam neste aparelho
+    const elPapel = document.getElementById("papel");
+    const elAuto = document.getElementById("auto-imprimir");
+    elPapel.value = localStorage.getItem("papel") || "48";
+    elAuto.checked = localStorage.getItem("autoImprimir") === "1";
+    const elMostrarTotal = document.getElementById("mostrar-total");
+    elMostrarTotal.addEventListener("change", async () => {
+      const { error } = await supabase.rpc("definir_mostrar_total", { p_estab: estabelecimento.id, p_mostrar: elMostrarTotal.checked });
+      if (error) {
+        elMostrarTotal.checked = !elMostrarTotal.checked; // não gravou: volta ao valor anterior
+        alert("Não foi possível salvar a opção. Tente de novo.");
+      } else {
+        estabelecimento.mostrar_total_cliente = elMostrarTotal.checked;
+      }
+    });
+    elPapel.addEventListener("change", () => localStorage.setItem("papel", elPapel.value));
+    elAuto.addEventListener("change", () => localStorage.setItem("autoImprimir", elAuto.checked ? "1" : "0"));
+
+    function imprimirPedido(p) {
+      Impressao.imprimir(Impressao.montarTicket(p, {
+        colunas: Number(elPapel.value),
+        estabelecimento: estabelecimento?.nome || "",
+      })).catch((e) => alert(e.message));
+    }
+
+    const PROXIMO = { novo: ["preparo", "Iniciar Preparo"], preparo: ["entregue", "Marcar Entregue"] };
+    const somar = (lista) => lista.reduce((t, p) => t + (p.status === "cancelado" ? 0 : Number(p.total)), 0);
+    const ativos = (lista) => lista.filter((p) => p.status !== "cancelado");
+
+    async function atualizarStatus(pedidoId, novoStatus) {
+      if (novoStatus === "cancelado" && !confirm("Cancelar este pedido? Ele sai da conta da mesa.")) return;
+      // Imprime antes de qualquer espera: o clique ainda vale como gesto do usuário
+      const pedido = pedidos.find((p) => p.id === pedidoId);
+      if (novoStatus === "preparo" && elAuto.checked && pedido) imprimirPedido(pedido);
+      const { data, error } = await supabase.from("pedidos").update({ status: novoStatus }).eq("id", pedidoId).select("id");
+      if (error || !data?.length) alert("Não foi possível atualizar o pedido.");
+      await carregarPedidos();
+    }
+
+    async function chamar(funcao, args) {
+      const { error } = await supabase.rpc(funcao, args);
+      if (error) {
+        const msgs = {
+          MESA_OCUPADA: "A mesa já tem outra conta aberta. Feche essa conta antes de reabrir a anterior.",
+          CODIGO_INVALIDO: "Código não encontrado ou vencido. Peça ao cliente para conferir o código na tela do celular."
+        };
+        alert(msgs[error.message] || "Não foi possível atualizar a mesa: " + error.message);
+      }
+      await carregarPedidos();
+    }
+
+    // Tempo de espera: só para pedidos na fila (Novo / Em preparo)
+    const LIMITE_ATENCAO_MIN = 5, LIMITE_URGENTE_MIN = 10;
+    function minutosDesde(iso) { return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000)); }
+    function textoEspera(min) {
+      if (min < 1) return "agora há pouco";
+      if (min < 60) return `há ${min} min`;
+      return `há ${Math.floor(min / 60)} h ${min % 60} min`;
+    }
+    function classeEspera(min) {
+      return min >= LIMITE_URGENTE_MIN ? "urgente" : min >= LIMITE_ATENCAO_MIN ? "atencao" : "";
+    }
+    function atualizarEsperas() {
+      elLista.querySelectorAll(".espera[data-criado]").forEach((el) => {
+        const min = minutosDesde(el.dataset.criado);
+        el.textContent = textoEspera(min);
+        el.className = `espera ${classeEspera(min)}`;
+      });
+    }
+    setInterval(atualizarEsperas, 30000);
+
+    function cardPedido(p) {
+      const min = minutosDesde(p.criado_em);
+      const espera = p.status in PROXIMO
+        ? `<span class="espera ${classeEspera(min)}" data-criado="${esc(p.criado_em)}">${textoEspera(min)}</span>`
+        : "";
+      const itensHtml = (p.pedido_itens || [])
+        .map((i) => `<li><span>${esc(i.quantidade)}x ${esc(i.nome_snapshot)}</span><span>${fmtBRL(i.preco_unitario * i.quantidade)}</span></li>`)
+        .join("");
+      const botao = (status, texto, classe) =>
+        `<button class="${classe}" data-id="${esc(p.id)}" data-next="${status}">${texto}</button>`;
+      const acoes = p.status === "cancelado"
+        ? botao("novo", "Restaurar", "btn-avancar")
+        : (PROXIMO[p.status] ? botao(PROXIMO[p.status][0], PROXIMO[p.status][1], "btn-avancar") : "") +
+          botao("cancelado", "Cancelar", "btn-fechar") +
+          `<button class="btn-fechar" data-imprimir="${esc(p.id)}">Imprimir</button>`;
+
+      return `
+        <article class="pedido-card ${esc(p.status)}">
+          <div class="topo">
+            <span class="num">#${esc(p.numero)} • ${esc(p.cliente_nome)}</span>
+            <span>${espera} <span class="mesa-tag">${esc(p.mesas?.rotulo || "Mesa")}</span></span>
+          </div>
+          <div style="font-size:0.82rem; color:var(--muted);">Status: <strong>${esc(p.status.toUpperCase())}</strong> • Total: <strong>${fmtBRL(p.total)}</strong></div>
+          <ul class="itens">${itensHtml}</ul>
+          ${p.observacao ? `<div class="obs">Obs: ${esc(p.observacao)}</div>` : ""}
+          <div class="acoes">${acoes}</div>
+        </article>
+      `;
+    }
+
+    // Mantém a lista do filtro igual às mesas e preserva a escolha atual
+    function atualizarOpcoesMesa() {
+      const atual = elFiltroMesa.value;
+      elFiltroMesa.innerHTML = `<option value="">Todas as mesas</option>` +
+        mesas.map((m) => `<option value="${esc(m.id)}">${esc(m.rotulo)}</option>`).join("");
+      elFiltroMesa.value = mesas.some((m) => m.id === atual) ? atual : "";
+    }
+
+    function renderPedidos() {
+      const filtro = elFiltro.value;
+      atualizarOpcoesMesa();
+      const mesaSel = elFiltroMesa.value;
+      const visiveis = pedidos.filter((p) =>
+        (filtro === "fila" ? p.status in PROXIMO : p.status === filtro) && (!mesaSel || p.mesa_id === mesaSel));
+      // Fila: o mais antigo primeiro. Entregues e cancelados: o mais recente primeiro.
+      const fila = filtro === "fila" || filtro === "novo" || filtro === "preparo";
+      visiveis.sort((a, b) => (fila ? 1 : -1) * (new Date(a.criado_em) - new Date(b.criado_em)));
+
+      elLista.innerHTML = visiveis.length
+        ? visiveis.map(cardPedido).join("")
+        : `<p style="color:var(--muted);">Nenhum pedido nesta lista agora.</p>`;
+      elLista.querySelectorAll("button[data-id]").forEach((btn) => {
+        btn.addEventListener("click", () => atualizarStatus(btn.dataset.id, btn.dataset.next));
+      });
+
+      elLista.querySelectorAll("button[data-imprimir]").forEach((btn) => {
+        btn.addEventListener("click", () => imprimirPedido(pedidos.find((p) => p.id === btn.dataset.imprimir)));
+      });
+
+      renderMesas();
+      renderFechadas();
+    }
+
+    function renderMesas() {
+      if (!mesas.length) {
+        elResumoMesas.textContent = "Nenhuma mesa cadastrada.";
+        return;
+      }
+
+      elResumoMesas.innerHTML = mesas
+        .map((m) => {
+          const conta = abertas.find((c) => c.mesa_id === m.id);
+          const daConta = conta ? ativos(pedidos.filter((p) => p.conta_id === conta.id)) : [];
+          const botao = (acao, texto, classe) =>
+            `<button class="${classe}" data-acao="${acao}" data-mesa="${esc(m.id)}">${texto}</button>`;
+          return `
+            <div class="mesa-row">
+              <div><strong>${esc(m.rotulo)}</strong> — ${conta
+                ? `aberta • ${daConta.length} pedido(s) • <strong>${fmtBRL(somar(daConta))}</strong>`
+                : "fechada"}</div>
+              <div>${conta
+                ? botao("vincular_celular", "Vincular celular", "btn-abrir") + " " + botao("trocar_celular", "Trocar celular", "btn-abrir") + " " + botao("fechar_mesa", "Fechar mesa", "btn-fechar")
+                : botao("abrir_mesa", "Abrir mesa", "btn-abrir")}</div>
+            </div>
+          `;
+        })
+        .join("");
+
+      elResumoMesas.querySelectorAll("button[data-mesa]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const { acao, mesa } = btn.dataset;
+          if (acao === "fechar_mesa") {
+            const pendentes = pedidos.filter((p) => p.mesa_id === mesa && p.status in PROXIMO).length;
+            const aviso = pendentes ? `ATENÇÃO: ${pendentes} pedido(s) ainda não entregue(s).\n` : "";
+            if (!confirm(aviso + "Fechar a conta desta mesa?")) return;
+          }
+          if (acao === "vincular_celular") {
+            const codigo = (prompt("Digite o código que aparece no celular do cliente:") || "").trim();
+            if (!codigo) return;
+            chamar(acao, { p_mesa_id: mesa, p_codigo: codigo });
+            return;
+          }
+          if (acao === "trocar_celular" && !confirm("Desvincular os celulares desta mesa? Cada celular precisará ser vinculado de novo.")) return;
+          chamar(acao, { p_mesa_id: mesa });
+        });
+      });
+    }
+
+    function renderFechadas() {
+      elFechadas.innerHTML = fechadas.length
+        ? fechadas
+            .map((c) => {
+              const itens = ativos(c.pedidos || []);
+              return `
+                <div class="mesa-row">
+                  <div><strong>${esc(c.mesas?.rotulo)}</strong> — fechada ${new Date(c.fechada_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
+                    • ${itens.length} pedido(s) (${esc(itens.map((p) => p.cliente_nome).filter((n, i, a) => a.indexOf(n) === i).join(", ") || "sem pedidos")})
+                    • <strong>${fmtBRL(somar(itens))}</strong></div>
+                  <button class="btn-fechar" data-conta="${esc(c.id)}">Reabrir mesa</button>
+                </div>
+              `;
+            })
+            .join("")
+        : "Nenhuma conta fechada ainda.";
+
+      elFechadas.querySelectorAll("button[data-conta]").forEach((btn) => {
+        btn.addEventListener("click", () => chamar("reabrir_conta", { p_conta_id: btn.dataset.conta }));
+      });
+    }
+
+    async function carregarPedidos() {
+      if (!estabelecimento) return;
+      const id = estabelecimento.id;
+
+      const [resMesas, resAbertas, resFechadas] = await Promise.all([
+        supabase.from("mesas").select("id, rotulo").eq("estabelecimento_id", id).order("rotulo", { ascending: true }),
+        supabase.from("contas").select("id, mesa_id").eq("estabelecimento_id", id).is("fechada_em", null),
+        supabase.from("contas")
+          .select("id, mesa_id, fechada_em, mesas(rotulo), pedidos(cliente_nome, status, total)")
+          .eq("estabelecimento_id", id)
+          .not("fechada_em", "is", null)
+          .order("fechada_em", { ascending: false })
+          .limit(20),
+      ]);
+      const erro = resMesas.error || resAbertas.error || resFechadas.error;
+      if (erro) {
+        elStatusRt.textContent = "Erro ao carregar: " + erro.message;
+        return;
+      }
+
+      const contaIds = resAbertas.data.map((c) => c.id);
+      let resPedidos = { data: [] };
+      if (contaIds.length) {
+        resPedidos = await supabase
+          .from("pedidos")
+          .select("id, numero, mesa_id, conta_id, cliente_nome, observacao, status, total, criado_em, mesas(rotulo), pedido_itens(nome_snapshot, quantidade, preco_unitario)")
+          .in("conta_id", contaIds)
+          .order("criado_em", { ascending: false });
+        if (resPedidos.error) {
+          elStatusRt.textContent = "Erro ao carregar: " + resPedidos.error.message;
+          return;
+        }
+      }
+
+      mesas = resMesas.data;
+      abertas = resAbertas.data;
+      fechadas = resFechadas.data;
+      pedidos = resPedidos.data;
+      renderPedidos();
+    }
+
+    async function conectar() {
+      const { data: vinculos, error } = await supabase
+        .from("estabelecimento_membros")
+        .select("estabelecimentos(id, nome, mostrar_total_cliente)")
+        .limit(1);
+      // Falha de rede não desloga: avisa e tenta de novo
+      if (error) {
+        mostrarLogin("Sem conexão com o servidor. Tentando de novo...");
+        setTimeout(conectar, 5000);
+        return;
+      }
+      estabelecimento = vinculos?.[0]?.estabelecimentos || null;
+
+      if (!estabelecimento) {
+        await supabase.auth.signOut();
+        mostrarLogin("Este usuário não está vinculado a nenhum estabelecimento.");
+        return;
+      }
+
+      elLogin.hidden = true;
+      elPainel.hidden = false;
+      elTitulo.textContent = `${estabelecimento.nome} • Balcão em Tempo Real`;
+      elMostrarTotal.checked = estabelecimento.mostrar_total_cliente !== false;
+      await carregarPedidos();
+
+      const filtro = `estabelecimento_id=eq.${estabelecimento.id}`;
+      canalAtual = supabase
+        .channel(`balcao-${estabelecimento.id}`)
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "pedidos", filter: filtro },
+          async () => { await carregarPedidos(); tocarBeep(); })
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "pedidos", filter: filtro },
+          carregarPedidos)
+        .subscribe((status) => {
+          elStatusRt.textContent = status === "SUBSCRIBED" ? "Realtime conectado • Aguardando pedidos" : `Status conexão: ${status}`;
+        });
+    }
+
+    function mostrarLogin(msg = "") {
+      elPainel.hidden = true;
+      elLogin.hidden = false;
+      elLoginErro.textContent = msg;
+    }
+
+    elLogin.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      elLoginErro.textContent = "";
+      const { error } = await supabase.auth.signInWithPassword({
+        email: document.getElementById("login-email").value.trim(),
+        password: document.getElementById("login-senha").value,
+      });
+      if (error) mostrarLogin("E-mail ou senha inválidos.");
+      else await conectar();
+    });
+
+    document.getElementById("btn-sair").addEventListener("click", async () => {
+      if (canalAtual) await supabase.removeChannel(canalAtual);
+      await supabase.auth.signOut();
+      location.reload();
+    });
+
+    elFiltro.addEventListener("change", renderPedidos);
+    elFiltroMesa.addEventListener("change", renderPedidos);
+
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session) await conectar();
+    else mostrarLogin();
+  </script>
+</body>
+</html>
