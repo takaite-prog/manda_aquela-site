@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manda Aquela — Gerar QR Code da mesa</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    h1 { margin: 0 0 18px; font-size: 1.25rem; color: var(--accent); }
+    .login, .card { max-width: 380px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+    .login { margin-top: 48px; }
+    input, select {
+      padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 0.9rem; width: 100%;
+    }
+    label { font-size: 0.85rem; color: var(--muted); }
+    button {
+      cursor: pointer; border: none; border-radius: 8px; font-weight: 600;
+      padding: 10px 12px; font-size: 0.9rem; background: var(--accent); color: #0f172a;
+    }
+    button.secundario { background: var(--border); color: var(--text); }
+    [hidden] { display: none !important; }
+    .resultado {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center;
+    }
+    .resultado canvas { background: #fff; padding: 10px; border-radius: 8px; }
+    .link { word-break: break-all; font-size: 0.8rem; color: var(--muted); }
+    .topo { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+    .erro { color: #fca5a5; font-size: 0.85rem; }
+    @media print {
+      body * { visibility: hidden; }
+      .resultado, .resultado * { visibility: visible; }
+      .resultado { border: none; position: absolute; top: 0; left: 0; width: 100%; }
+      .resultado button { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <form id="tela-login" class="login" hidden>
+    <h1>Manda Aquela • QR Code das mesas</h1>
+    <input id="login-email" type="email" placeholder="E-mail" autocomplete="username" required />
+    <input id="login-senha" type="password" placeholder="Senha" autocomplete="current-password" required />
+    <button>Entrar</button>
+    <div id="login-erro" class="erro"></div>
+  </form>
+
+  <div id="painel" hidden>
+    <div class="topo">
+      <h1>Gerar QR Code da mesa</h1>
+      <button class="secundario" id="btn-sair">Sair</button>
+    </div>
+
+    <div class="card">
+      <label for="sel-estab">Estabelecimento</label>
+      <select id="sel-estab"></select>
+
+      <label for="sel-mesa">Mesa</label>
+      <select id="sel-mesa"></select>
+
+      <button id="btn-gerar">Gerar QR Code</button>
+      <div id="erro-geracao" class="erro"></div>
+    </div>
+
+    <div id="resultado" class="resultado" style="margin-top:18px;" hidden>
+      <strong id="resultado-titulo"></strong>
+      <canvas id="canvas-qr"></canvas>
+      <div class="link" id="resultado-link"></div>
+      <div style="display:flex; gap:8px;">
+        <button id="btn-baixar">Baixar PNG</button>
+        <button class="secundario" id="btn-imprimir">Imprimir</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./config.js"></script>
+  <script src="./comum.js"></script>
+  <script type="module">
+    import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+    import QRCode from "https://esm.sh/qrcode@1.5.4";
+
+    const cfg = window.MANDA_CONFIG;
+    const supabase = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+
+    let estabelecimentos = [];
+    let mesas = [];
+
+    const elLogin = document.getElementById("tela-login");
+    const elPainel = document.getElementById("painel");
+    const elLoginErro = document.getElementById("login-erro");
+    const elSelEstab = document.getElementById("sel-estab");
+    const elSelMesa = document.getElementById("sel-mesa");
+    const elBtnGerar = document.getElementById("btn-gerar");
+    const elErroGeracao = document.getElementById("erro-geracao");
+    const elResultado = document.getElementById("resultado");
+    const elResultadoTitulo = document.getElementById("resultado-titulo");
+    const elResultadoLink = document.getElementById("resultado-link");
+    const elCanvas = document.getElementById("canvas-qr");
+
+    function mostrarLogin(msg = "") {
+      elPainel.hidden = true;
+      elLogin.hidden = false;
+      elLoginErro.textContent = msg;
+    }
+
+    async function carregarMesas() {
+      elResultado.hidden = true;
+      const estabId = elSelEstab.value;
+      const { data, error } = await supabase
+        .from("mesas")
+        .select("id, rotulo")
+        .eq("estabelecimento_id", estabId)
+        .order("rotulo", { ascending: true });
+      if (error) {
+        elErroGeracao.textContent = "Não foi possível carregar as mesas: " + error.message;
+        return;
+      }
+      mesas = data;
+      elSelMesa.innerHTML = mesas.map((m) => `<option value="${esc(m.id)}">${esc(m.rotulo)}</option>`).join("")
+        || `<option value="">Nenhuma mesa cadastrada</option>`;
+    }
+
+    async function conectar() {
+      const { data: vinculos, error } = await supabase
+        .from("estabelecimento_membros")
+        .select("estabelecimentos(id, nome)");
+      if (error) {
+        mostrarLogin("Sem conexão com o servidor. Tente de novo.");
+        return;
+      }
+      estabelecimentos = (vinculos || []).map((v) => v.estabelecimentos).filter(Boolean);
+
+      if (!estabelecimentos.length) {
+        await supabase.auth.signOut();
+        mostrarLogin("Este usuário não está vinculado a nenhum estabelecimento.");
+        return;
+      }
+
+      elLogin.hidden = true;
+      elPainel.hidden = false;
+      elSelEstab.innerHTML = estabelecimentos.map((e) => `<option value="${esc(e.id)}">${esc(e.nome)}</option>`).join("");
+      await carregarMesas();
+    }
+
+    elSelEstab.addEventListener("change", carregarMesas);
+
+    elBtnGerar.addEventListener("click", async () => {
+      elErroGeracao.textContent = "";
+      const mesaId = elSelMesa.value;
+      if (!mesaId) { elErroGeracao.textContent = "Cadastre uma mesa para este estabelecimento antes de gerar o QR Code."; return; }
+
+      const { data: token, error } = await supabase.rpc("token_mesa", { p_mesa_id: mesaId });
+      if (error) {
+        elErroGeracao.textContent = "Não foi possível gerar o QR Code: " + error.message;
+        return;
+      }
+
+      const mesa = mesas.find((m) => m.id === mesaId);
+      const estab = estabelecimentos.find((e) => e.id === elSelEstab.value);
+      const link = new URL(`./?mesa=${encodeURIComponent(token)}`, location.href).href;
+
+      await QRCode.toCanvas(elCanvas, link, { width: 240, margin: 1 });
+      elResultadoTitulo.textContent = `${estab?.nome || ""} • ${mesa?.rotulo || ""}`;
+      elResultadoLink.textContent = link;
+      elResultado.hidden = false;
+    });
+
+    document.getElementById("btn-baixar").addEventListener("click", () => {
+      const a = document.createElement("a");
+      a.download = `qr-${elResultadoTitulo.textContent.replace(/\s+/g, "-").toLowerCase()}.png`;
+      a.href = elCanvas.toDataURL("image/png");
+      a.click();
+    });
+
+    document.getElementById("btn-imprimir").addEventListener("click", () => window.print());
+
+    elLogin.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      elLoginErro.textContent = "";
+      const { error } = await supabase.auth.signInWithPassword({
+        email: document.getElementById("login-email").value.trim(),
+        password: document.getElementById("login-senha").value,
+      });
+      if (error) mostrarLogin("E-mail ou senha inválidos.");
+      else await conectar();
+    });
+
+    document.getElementById("btn-sair").addEventListener("click", async () => {
+      await supabase.auth.signOut();
+      location.reload();
+    });
+
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session) await conectar();
+    else mostrarLogin();
+  </script>
+</body>
+</html>
