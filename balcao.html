@@ -83,6 +83,7 @@
         <div id="status-rt" style="font-size:0.82rem; color:var(--muted);">Conectando em tempo real...</div>
       </div>
       <div class="controls">
+        <select id="seletor-estab" aria-label="Trocar de estabelecimento" hidden></select>
         <select id="filtro-status">
           <option value="fila">Na fila (Novo / Preparo)</option>
           <option value="novo">Apenas Novos</option>
@@ -146,6 +147,7 @@
     const elLogin = document.getElementById("tela-login");
     const elPainel = document.getElementById("painel");
     const elLoginErro = document.getElementById("login-erro");
+    const elSeletorEstab = document.getElementById("seletor-estab");
 
     const fmtBRL = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -434,29 +436,21 @@
       renderPedidos();
     }
 
-    async function conectar() {
-      const { data: vinculos, error } = await supabase
-        .from("estabelecimento_membros")
-        .select("estabelecimentos(id, nome, mostrar_total_cliente)")
-        .limit(1);
-      // Falha de rede não desloga: avisa e tenta de novo
-      if (error) {
-        mostrarLogin("Sem conexão com o servidor. Tentando de novo...");
-        setTimeout(conectar, 5000);
-        return;
-      }
-      estabelecimento = vinculos?.[0]?.estabelecimentos || null;
+    const CHAVE_ULTIMO_ESTAB = "balcaoUltimoEstabelecimento";
+    let vinculos = [];
 
-      if (!estabelecimento) {
-        await supabase.auth.signOut();
-        mostrarLogin("Este usuário não está vinculado a nenhum estabelecimento.");
-        return;
-      }
+    async function conectarEstabelecimento(estab) {
+      if (canalAtual) await supabase.removeChannel(canalAtual);
+      estabelecimento = estab;
+      localStorage.setItem(CHAVE_ULTIMO_ESTAB, estab.id);
+      elSeletorEstab.value = estab.id;
 
       elLogin.hidden = true;
       elPainel.hidden = false;
       elTitulo.textContent = `${estabelecimento.nome} • Balcão em Tempo Real`;
       elMostrarTotal.checked = estabelecimento.mostrar_total_cliente !== false;
+      mesas = []; abertas = []; fechadas = []; pedidos = [];
+      renderPedidos();
       await carregarPedidos();
 
       const filtro = `estabelecimento_id=eq.${estabelecimento.id}`;
@@ -470,6 +464,37 @@
           elStatusRt.textContent = status === "SUBSCRIBED" ? "Realtime conectado • Aguardando pedidos" : `Status conexão: ${status}`;
         });
     }
+
+    async function conectar() {
+      const { data, error } = await supabase
+        .from("estabelecimento_membros")
+        .select("estabelecimentos(id, nome, mostrar_total_cliente)");
+      // Falha de rede não desloga: avisa e tenta de novo
+      if (error) {
+        mostrarLogin("Sem conexão com o servidor. Tentando de novo...");
+        setTimeout(conectar, 5000);
+        return;
+      }
+      vinculos = (data || []).map((v) => v.estabelecimentos).filter(Boolean);
+
+      if (!vinculos.length) {
+        await supabase.auth.signOut();
+        mostrarLogin("Este usuário não está vinculado a nenhum estabelecimento.");
+        return;
+      }
+
+      elSeletorEstab.innerHTML = vinculos.map((e) => `<option value="${esc(e.id)}">${esc(e.nome)}</option>`).join("");
+      elSeletorEstab.hidden = vinculos.length < 2;
+
+      const ultimo = localStorage.getItem(CHAVE_ULTIMO_ESTAB);
+      const inicial = vinculos.find((e) => e.id === ultimo) || vinculos[0];
+      await conectarEstabelecimento(inicial);
+    }
+
+    elSeletorEstab.addEventListener("change", () => {
+      const escolhido = vinculos.find((e) => e.id === elSeletorEstab.value);
+      if (escolhido) conectarEstabelecimento(escolhido);
+    });
 
     function mostrarLogin(msg = "") {
       elPainel.hidden = true;
