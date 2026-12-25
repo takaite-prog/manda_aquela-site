@@ -98,6 +98,10 @@
           <option value="48">Papel 80 mm</option>
           <option value="32">Papel 58 mm</option>
         </select>
+        <select id="metodo-impressao" aria-label="Como imprimir" title="Como os pedidos são enviados à impressora: app RawBT no tablet/celular Android, ou a ponte local num computador ligado à impressora">
+          <option value="rawbt">Imprimir via RawBT (Android)</option>
+          <option value="ponte">Imprimir via ponte (computador)</option>
+        </select>
         <label style="font-size:0.85rem; color:var(--muted);"><input type="checkbox" id="auto-imprimir" /> Imprimir ao iniciar preparo</label>
         <label style="font-size:0.85rem; color:var(--muted);" title="Desligado: o cliente não vê o total de cada pedido nem o total da mesa"><input type="checkbox" id="mostrar-total" checked /> Mostrar total ao cliente</label>
         <button id="btn-som" class="btn-som">Ativar Alerta Sonoro</button>
@@ -197,8 +201,10 @@
     // Impressão: preferências ficam neste aparelho
     const elPapel = document.getElementById("papel");
     const elAuto = document.getElementById("auto-imprimir");
+    const elMetodo = document.getElementById("metodo-impressao");
     elPapel.value = localStorage.getItem("papel") || "48";
     elAuto.checked = localStorage.getItem("autoImprimir") === "1";
+    elMetodo.value = localStorage.getItem("metodoImpressao") || Impressao.metodoPadrao();
     const elMostrarTotal = document.getElementById("mostrar-total");
     elMostrarTotal.addEventListener("change", async () => {
       const { error } = await supabase.rpc("definir_mostrar_total", { p_estab: estabelecimento.id, p_mostrar: elMostrarTotal.checked });
@@ -211,12 +217,20 @@
     });
     elPapel.addEventListener("change", () => localStorage.setItem("papel", elPapel.value));
     elAuto.addEventListener("change", () => localStorage.setItem("autoImprimir", elAuto.checked ? "1" : "0"));
+    elMetodo.addEventListener("change", () => localStorage.setItem("metodoImpressao", elMetodo.value));
 
     function imprimirPedido(p) {
       Impressao.imprimir(Impressao.montarTicket(p, {
         colunas: Number(elPapel.value),
         estabelecimento: estabelecimento?.nome || "",
-      })).catch((e) => alert(e.message));
+      }), elMetodo.value).catch((e) => alert(e.message));
+    }
+
+    function imprimirConta(mesaRotulo, pedidosDaConta, fechadaEm) {
+      Impressao.imprimir(Impressao.montarConta({ mesaRotulo, fechadaEm, pedidos: pedidosDaConta }, {
+        colunas: Number(elPapel.value),
+        estabelecimento: estabelecimento?.nome || "",
+      }), elMetodo.value).catch((e) => alert(e.message));
     }
 
     const PROXIMO = { novo: ["preparo", "Iniciar Preparo"], preparo: ["entregue", "Marcar Entregue"] };
@@ -346,7 +360,7 @@
                 ? `aberta • ${daConta.length} pedido(s) • <strong>${fmtBRL(somar(daConta))}</strong>`
                 : "fechada"}</div>
               <div>${conta
-                ? botao("vincular_celular", "Vincular celular", "btn-abrir") + " " + botao("trocar_celular", "Trocar celular", "btn-abrir") + " " + botao("fechar_mesa", "Fechar mesa", "btn-fechar")
+                ? botao("vincular_celular", "Vincular celular", "btn-abrir") + " " + botao("trocar_celular", "Trocar celular", "btn-abrir") + " " + botao("imprimir_conta", "Imprimir conta", "btn-fechar") + " " + botao("fechar_mesa", "Fechar mesa", "btn-fechar")
                 : botao("abrir_mesa", "Abrir mesa", "btn-abrir")}</div>
             </div>
           `;
@@ -367,6 +381,12 @@
             chamar(acao, { p_mesa_id: mesa, p_codigo: codigo });
             return;
           }
+          if (acao === "imprimir_conta") {
+            const conta = abertas.find((c) => c.mesa_id === mesa);
+            const todos = conta ? pedidos.filter((p) => p.conta_id === conta.id) : [];
+            imprimirConta(mesas.find((m) => m.id === mesa)?.rotulo, todos, null);
+            return;
+          }
           if (acao === "trocar_celular" && !confirm("Desvincular os celulares desta mesa? Cada celular precisará ser vinculado de novo.")) return;
           chamar(acao, { p_mesa_id: mesa });
         });
@@ -383,7 +403,10 @@
                   <div><strong>${esc(c.mesas?.rotulo)}</strong> — fechada ${new Date(c.fechada_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
                     • ${itens.length} pedido(s) (${esc(itens.map((p) => p.cliente_nome).filter((n, i, a) => a.indexOf(n) === i).join(", ") || "sem pedidos")})
                     • <strong>${fmtBRL(somar(itens))}</strong></div>
-                  <button class="btn-fechar" data-conta="${esc(c.id)}">Reabrir mesa</button>
+                  <div>
+                    <button class="btn-fechar" data-imprimir-conta="${esc(c.id)}">Imprimir conta</button>
+                    <button class="btn-fechar" data-conta="${esc(c.id)}">Reabrir mesa</button>
+                  </div>
                 </div>
               `;
             })
@@ -392,6 +415,12 @@
 
       elFechadas.querySelectorAll("button[data-conta]").forEach((btn) => {
         btn.addEventListener("click", () => chamar("reabrir_conta", { p_conta_id: btn.dataset.conta }));
+      });
+      elFechadas.querySelectorAll("button[data-imprimir-conta]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const c = fechadas.find((f) => f.id === btn.dataset.imprimirConta);
+          if (c) imprimirConta(c.mesas?.rotulo, c.pedidos || [], c.fechada_em);
+        });
       });
     }
 
@@ -403,7 +432,7 @@
         supabase.from("mesas").select("id, rotulo").eq("estabelecimento_id", id).order("rotulo", { ascending: true }),
         supabase.from("contas").select("id, mesa_id").eq("estabelecimento_id", id).is("fechada_em", null),
         supabase.from("contas")
-          .select("id, mesa_id, fechada_em, mesas(rotulo), pedidos(cliente_nome, status, total)")
+          .select("id, mesa_id, fechada_em, mesas(rotulo), pedidos(numero, cliente_nome, status, total, pedido_itens(nome_snapshot, quantidade, preco_unitario))")
           .eq("estabelecimento_id", id)
           .not("fechada_em", "is", null)
           .order("fechada_em", { ascending: false })

@@ -168,8 +168,8 @@
   <!-- Modal resumo da mesa -->
   <div id="modal-mesa" class="modal-backdrop">
     <div class="modal">
-      <h2 style="margin:0 0 8px; font-size:1.15rem;">Pedidos da mesa</h2>
-      <p class="sub" style="margin-top:0;">Pedidos da conta aberta nesta mesa:</p>
+      <h2 id="titulo-modal-mesa" style="margin:0 0 8px; font-size:1.15rem;">Pedidos da mesa</h2>
+      <p id="sub-modal-mesa" class="sub" style="margin-top:0;">Pedidos da conta aberta nesta mesa:</p>
       <div id="lista-mesa-pedidos" class="sub">Carregando...</div>
       <div style="margin-top:16px; text-align:right;">
         <button id="btn-fechar-mesa" class="btn-secondary">Fechar</button>
@@ -203,6 +203,8 @@
     const MIN_RANKING = 5; // com menos produtos no ranking a aba não aparece (bar novo, sem histórico)
     let timerAtualizacao = null;
     let fechadaDesde = null; // quando a página percebeu a mesa fechada
+    let pausadoDefinitivo = false; // true depois que a conta final já foi mostrada: não há mais o que atualizar
+    let ultimoResumoConta = null; // { contaId, pedidos, mostrarTotal }: o último retorno de pedidos_da_conta, pra mostrar ao fechar
     const carrinho = new Map(); // produto_id -> { produto, quantidade }
 
     const elCardapio = document.getElementById("cardapio");
@@ -216,9 +218,12 @@
     const elBtnAbrirEnvio = document.getElementById("btn-abrir-envio");
     const elModalEnvio = document.getElementById("modal-envio");
     const elModalMesa = document.getElementById("modal-mesa");
+    const elTituloModalMesa = document.getElementById("titulo-modal-mesa");
+    const elSubModalMesa = document.getElementById("sub-modal-mesa");
     const elListaMesaPedidos = document.getElementById("lista-mesa-pedidos");
     const elFaixas = document.getElementById("faixas");
     const elBtnVerMesa = document.getElementById("btn-ver-mesa");
+    const elBtnFecharMesa = document.getElementById("btn-fechar-mesa");
     const ROTULO_STATUS = { novo: "Aguardando", preparo: "Em preparo", entregue: "Entregue", cancelado: "Cancelado" };
     // Pedidos cancelados que o cliente já dispensou (some só a faixa; o pedido segue na lista da mesa)
     const canceladosVistos = new Set(JSON.parse(sessionStorage.getItem("manda_cancelados_vistos") || "[]"));
@@ -350,9 +355,40 @@
 
     async function abrirPedidosDaMesa(pedidoId) {
       elModalMesa.classList.add("open");
+      if (pausadoDefinitivo) return; // conta já encerrada: o banco não deixa mais ler, mantém o resumo final na tela
       await carregarPedidosDaMesa();
       const alvo = pedidoId && [...elListaMesaPedidos.querySelectorAll("[data-pedido]")].find((el) => el.dataset.pedido === pedidoId);
       if (alvo) alvo.scrollIntoView({ block: "center" });
+    }
+
+    // HTML da lista de pedidos + total, usado tanto na conta aberta quanto no resumo final (conta fechada)
+    function renderizarListaPedidos(data, mostrarTotal, rotuloTotal, mensagemVazia) {
+      if (!data.length) return `<span class='sub'>${esc(mensagemVazia)}</span>`;
+      let totalMesa = 0;
+      const blocos = data.map((ped) => {
+        if (ped.status !== "cancelado") totalMesa += Number(ped.total);
+        const itensTxt = (ped.pedido_itens || [])
+          .map((i) => `${esc(i.quantidade)}x ${esc(i.nome_snapshot)}`)
+          .join(", ");
+        return `
+          <div class="resumo-linha" data-pedido="${esc(ped.id)}">
+            <div>
+              <strong>#${esc(ped.numero)}</strong> • ${esc(ped.cliente_nome)} <span class="badge">${esc(ROTULO_STATUS[ped.status] || ped.status)}</span>
+              <div class="sub">${itensTxt}</div>
+            </div>
+            ${mostrarTotal ? `<strong>${fmtBRL(ped.total)}</strong>` : ""}
+          </div>
+        `;
+      });
+
+      // Se o estabelecimento esconde o total, o banco já não envia os valores
+      return blocos.join("") +
+        (mostrarTotal
+          ? `<div class="resumo-linha" style="border-bottom:none; margin-top:8px;">
+          <strong>${esc(rotuloTotal)}</strong>
+          <strong>${fmtBRL(totalMesa)}</strong>
+        </div>`
+          : "");
     }
 
     async function carregarPedidosDaMesa() {
@@ -372,37 +408,28 @@
       }
 
       renderFaixas(data);
-      if (!data.length) {
-        elListaMesaPedidos.innerHTML = "<span class='sub'>Nenhum pedido aberto no momento.</span>";
-        return;
-      }
+      // Guarda o último resumo conhecido: é o que aparece quando o balcão fechar a conta
+      // (nesse momento o banco já não deixa mais ler os pedidos dela).
+      ultimoResumoConta = { contaId: mesa.contaId, pedidos: data, mostrarTotal: mesa.mostrarTotal };
+      elListaMesaPedidos.innerHTML = renderizarListaPedidos(data, mesa.mostrarTotal, "Total aberto na mesa", "Nenhum pedido aberto no momento.");
+    }
 
-      let totalMesa = 0;
-      const blocos = data.map((ped) => {
-        if (ped.status !== "cancelado") totalMesa += Number(ped.total);
-        const itensTxt = (ped.pedido_itens || [])
-          .map((i) => `${esc(i.quantidade)}x ${esc(i.nome_snapshot)}`)
-          .join(", ");
-        return `
-          <div class="resumo-linha" data-pedido="${esc(ped.id)}">
-            <div>
-              <strong>#${esc(ped.numero)}</strong> • ${esc(ped.cliente_nome)} <span class="badge">${esc(ROTULO_STATUS[ped.status] || ped.status)}</span>
-              <div class="sub">${itensTxt}</div>
-            </div>
-            ${mesa.mostrarTotal ? `<strong>${fmtBRL(ped.total)}</strong>` : ""}
-          </div>
-        `;
-      });
-
-      // Se o estabelecimento esconde o total, o banco já não envia os valores
-      elListaMesaPedidos.innerHTML =
-        blocos.join("") +
-        (mesa.mostrarTotal
-          ? `<div class="resumo-linha" style="border-bottom:none; margin-top:8px;">
-          <strong>Total aberto na mesa</strong>
-          <strong>${fmtBRL(totalMesa)}</strong>
-        </div>`
-          : "");
+    // O balcão fechou a conta: mostra pro cliente o resumo final (só visualização, quem fecha é o balcão)
+    // e para de consultar o banco, já que a conta fechada não pode mais ser lida por este celular.
+    function mostrarContaEncerrada() {
+      pausadoDefinitivo = true;
+      pararAtualizacao();
+      const resumo = ultimoResumoConta?.contaId === mesa.contaId ? ultimoResumoConta : null;
+      elTituloModalMesa.textContent = "Conta encerrada";
+      elSubModalMesa.textContent = "O balcão fechou a conta da sua mesa. Confira o resumo:";
+      elListaMesaPedidos.innerHTML = resumo
+        ? renderizarListaPedidos(resumo.pedidos, resumo.mostrarTotal, "Total da conta", "Conta encerrada pelo balcão, sem pedidos.")
+        : "<span class='sub'>Conta encerrada pelo balcão.</span>";
+      elFaixas.hidden = true;
+      elBtnVerMesa.textContent = "Pedidos da mesa";
+      elBtnFecharMesa.textContent = "Continuar";
+      elBtnFecharMesa.dataset.modo = "final";
+      elModalMesa.classList.add("open");
     }
 
     async function buscarMesa() {
@@ -444,9 +471,11 @@
     // Atualização periódica: pausa com a aba escondida; mesa fechada consulta menos e desiste depois de 10 min
     function pararAtualizacao() { clearTimeout(timerAtualizacao); timerAtualizacao = null; }
     function agendarAtualizacao() {
+      if (pausadoDefinitivo) return;
       pararAtualizacao();
       timerAtualizacao = setTimeout(async () => {
         if (!document.hidden) await atualizarTudo();
+        if (pausadoDefinitivo) return;
         if (mesa.aberta) fechadaDesde = null;
         else {
           fechadaDesde ??= Date.now();
@@ -455,12 +484,19 @@
         agendarAtualizacao();
       }, mesa.aberta ? 8000 : 30000);
     }
-    async function atualizarTudo() { await atualizarMesa(); await carregarPedidosDaMesa(); }
+    // Se a conta acabou de ser encerrada, não há mais pedidos pra buscar (o banco já não deixa ler)
+    async function atualizarTudo() { if (await atualizarMesa()) return; await carregarPedidosDaMesa(); }
 
+    // Devolve true quando a conta acabou de ser encerrada (chamador não deve seguir atualizando)
     async function atualizarMesa() {
       const atual = await buscarMesa();
-      if (!atual) return;
-      if (mesa.estavaVinculado && !atual.aberta) { encerrarSessao(); return; }
+      if (!atual) return false;
+      if (mesa.estavaVinculado && !atual.aberta) {
+        mesa.aberta = false;
+        mesa.autorizado = false;
+        mostrarContaEncerrada();
+        return true;
+      }
       mesa.aberta = atual.aberta;
       mesa.autorizado = atual.autorizado;
       mesa.mostrarTotal = atual.mostrar_total !== false;
@@ -473,6 +509,7 @@
         elConfirm.style.display = "none"; // a confirmação era da conta anterior
         await carregarPedidosDaMesa();
       }
+      return false;
     }
 
     async function init() {
@@ -514,7 +551,7 @@
       if (mesa.autorizado) mesa.estavaVinculado = true;
       agendarAtualizacao();
       document.addEventListener("visibilitychange", async () => {
-        if (document.hidden) return;
+        if (document.hidden || pausadoDefinitivo) return;
         fechadaDesde = null;
         await atualizarTudo();
         agendarAtualizacao();
@@ -539,7 +576,8 @@
 
     elBtnVerMesa.addEventListener("click", () => abrirPedidosDaMesa());
 
-    document.getElementById("btn-fechar-mesa").addEventListener("click", () => {
+    elBtnFecharMesa.addEventListener("click", () => {
+      if (elBtnFecharMesa.dataset.modo === "final") { encerrarSessao(); return; }
       elModalMesa.classList.remove("open");
     });
 

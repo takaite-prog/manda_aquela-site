@@ -94,17 +94,84 @@ window.Impressao = (() => {
     return Uint8Array.from(b);
   }
 
+  const fmtBRL = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+  // Monta o cupom da conta inteira da mesa (todos os pedidos dela), para o cliente conferir
+  // ou o balcão bater com o caixa. `colunas`: 48 para papel de 80 mm, 32 para 58 mm.
+  // `conta`: { mesaRotulo, fechadaEm (null se ainda aberta), pedidos: [{numero, cliente_nome, status, total, pedido_itens}] }.
+  function montarConta(conta, { colunas = 48, estabelecimento = "" } = {}) {
+    const b = [];
+    const cru = (...bytes) => b.push(...bytes);
+    const texto = (t) => b.push(...codificar(t));
+    const linha = (t = "") => { texto(t); cru(LF); };
+    const linhaDupla = (esq, dir) => linha(esq + " ".repeat(Math.max(1, colunas - esq.length - dir.length)) + dir);
+    const alinhar = (n) => cru(ESC, 0x61, n);          // 0 esq, 1 centro
+    const negrito = (on) => cru(ESC, 0x45, on ? 1 : 0);
+    const tamanho = (n) => cru(GS, 0x21, n);
+    const separador = (c = "-") => linha(c.repeat(colunas));
+
+    cru(ESC, 0x40);       // inicializa
+    cru(ESC, 0x74, 3);    // tabela CP860 / PC860 (acentos)
+
+    alinhar(1);
+    if (estabelecimento) {
+      negrito(true);
+      quebrar(estabelecimento, colunas).forEach(linha);
+      negrito(false);
+    }
+    tamanho(0x11); negrito(true);
+    linha("CONTA");
+    linha(conta.mesaRotulo || "Mesa");
+    tamanho(0); negrito(false);
+    alinhar(0);
+    const hora = new Date(conta.fechadaEm || Date.now()).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+    linha(conta.fechadaEm ? `Fechada em: ${hora}` : `Impresso em: ${hora}`);
+    separador("=");
+
+    let total = 0;
+    const pedidosOrdenados = [...(conta.pedidos || [])].sort((a, b) => (a.numero || 0) - (b.numero || 0));
+    for (const p of pedidosOrdenados) {
+      negrito(true);
+      linha(`#${p.numero} ${p.cliente_nome}${p.status === "cancelado" ? " (cancelado)" : ""}`);
+      negrito(false);
+      for (const i of p.pedido_itens || []) {
+        quebrar(`${i.quantidade}x ${i.nome_snapshot}`, colunas).forEach(linha);
+      }
+      if (p.status === "cancelado") {
+        linha("(fora do total)");
+      } else {
+        total += Number(p.total);
+        linhaDupla("Subtotal", fmtBRL(p.total));
+      }
+      separador();
+    }
+
+    tamanho(0x11); negrito(true);
+    linhaDupla("TOTAL", fmtBRL(total));
+    tamanho(0); negrito(false);
+
+    cru(ESC, 0x4a, 45); // avança ~1,5 linha (45 pontos) antes do corte
+    cru(GS, 0x56, 0x42, 0x00); // corta (feed + corte parcial); sem guilhotina é ignorado
+    return Uint8Array.from(b);
+  }
+
   function paraBase64(bytes) {
     let bin = "";
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     return btoa(bin);
   }
 
-  // Android: abre o RawBT (precisa de um toque do usuário; o Chrome bloqueia sem ele).
-  // Computador: entrega à ponte local (ferramentas/ponte_impressora.py).
+  // "rawbt": abre o app RawBT no Android (precisa de um toque do usuário; o Chrome bloqueia sem ele).
+  // "ponte": entrega à ponte local (ferramentas/ponte_impressora.py), que roda num computador ligado à impressora.
+  // Palpite inicial para quem ainda não escolheu nas configurações; o "Site para computador" do
+  // navegador pode esconder "Android" do user agent, então isto é só um valor padrão, não uma decisão.
+  function metodoPadrao() {
+    return /Android/i.test(navigator.userAgent) ? "rawbt" : "ponte";
+  }
+
   const PONTE = "http://127.0.0.1:9101";
-  async function imprimir(bytes) {
-    if (/Android/i.test(navigator.userAgent)) {
+  async function imprimir(bytes, metodo = metodoPadrao()) {
+    if (metodo === "rawbt") {
       window.location.href = "rawbt:base64," + paraBase64(bytes);
       return;
     }
@@ -117,5 +184,5 @@ window.Impressao = (() => {
     if (!r.ok) throw new Error("A ponte não conseguiu falar com a impressora (ligada e pareada?).");
   }
 
-  return { montarTicket, imprimir, codificar, quebrar, paraBase64 };
+  return { montarTicket, montarConta, imprimir, metodoPadrao, codificar, quebrar, paraBase64 };
 })();
